@@ -215,6 +215,16 @@
     display: none;
   }
   .result.is-stale .stale { display: inline-block; }
+  .note { font-size: 12px; color: var(--ink-2); }
+  .note[hidden] { display: none; }
+  .actions .opt { margin-left: 8px; }
+  .btn[aria-busy="true"] { cursor: progress; opacity: .8; }
+  .btn .spin {
+    display: inline-block; width: 13px; height: 13px; margin-right: 8px; vertical-align: -2px;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .summary .spacer { flex: 1; }
   .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; user-select: none; white-space: nowrap; }
   .toggle input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
@@ -295,6 +305,7 @@
     .actions .hint, .actions .spacer { display: none; }
     .actions .btn { flex: 1 1 0; padding-left: 8px; padding-right: 8px; }
     .actions .btn-primary { flex: 1 1 100%; order: -1; }
+    .actions .opt { flex: 1 1 100%; order: 1; margin: 4px 0 0; }
     .summary .spacer { display: none; }
     .summary .btn { flex: 1 1 100%; }
     .board { grid-template-columns: minmax(0, 1fr); }
@@ -357,6 +368,7 @@
   <div class="actions">
     <button type="button" class="btn" id="btn-swap">Swap sides</button>
     <button type="button" class="btn" id="btn-clear">Clear</button>
+    <label class="toggle opt"><input type="checkbox" id="ignore-ws"> Ignore whitespace</label>
     <span class="spacer"></span>
     <span class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
     <button type="button" class="btn btn-primary" id="btn-compare">Compare</button>
@@ -366,6 +378,7 @@
     <div class="summary">
       <div class="stats" id="stats"></div>
       <span class="stale">Inputs changed. Compare again.</span>
+      <span class="note" id="approx-note" hidden>Too many differences to match every line. Some sections are shown as whole blocks.</span>
       <span class="spacer"></span>
       <label class="toggle"><input type="checkbox" id="only-changes"> Changes only</label>
       <button type="button" class="btn" id="btn-excel">
@@ -391,33 +404,87 @@
  * 1. Diff (Myers O(ND))
  * ================================================================ */
 
-// 두 배열의 최소 편집 목록을 돌려준다. 결과: [{op: 0|-1|1, v}] (0 같음, -1 삭제, 1 추가)
-function diffSeq(a, b) {
-  let pre = 0;
-  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
-  let suf = 0;
-  while (suf < a.length - pre && suf < b.length - pre &&
-         a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+// 편집 목록은 숫자 배열로 다룬다: 0 같음, -1 삭제(왼쪽만), 1 추가(오른쪽만)
+//
+// 큰 파일 대비:
+//  - Myers 는 다른 줄 수(D)가 MAX_D 를 넘으면 포기한다 (메모리 약 4·D² 바이트, 시간 (N+M)·D).
+//  - 포기하면 양쪽에 한 번씩만 나오는 줄을 기준점으로 잡아(patience) 구간을 나눠 다시 비교한다.
+//  - 기준점도 없는 구간은 통째로 삭제+추가로 표시하고 ctx.approx 를 켠다.
+const LINE_MAX_D = 2000;
+const WORD_MAX_D = 300;
+const WORD_MAX_TOKENS = 4000;
 
+function diffKeys(a, b, ctx) {
   const out = [];
-  for (let i = 0; i < pre; i++) out.push({ op: 0, v: a[i] });
-  const A = a.slice(pre, a.length - suf);
-  const B = b.slice(pre, b.length - suf);
-  for (const e of myersCore(A, B)) out.push(e);
-  for (let i = a.length - suf; i < a.length; i++) out.push({ op: 0, v: a[i] });
+  diffRange(a, 0, a.length, b, 0, b.length, out, ctx, 0);
   return out;
 }
 
-function myersCore(A, B) {
-  const N = A.length, M = B.length;
-  if (N === 0) return B.map(v => ({ op: 1, v }));
-  if (M === 0) return A.map(v => ({ op: -1, v }));
+function diffRange(a, a0, a1, b, b0, b1, out, ctx, depth) {
+  while (a0 < a1 && b0 < b1 && a[a0] === b[b0]) { out.push(0); a0++; b0++; }
+  let suf = 0;
+  while (a1 - suf > a0 && b1 - suf > b0 && a[a1 - 1 - suf] === b[b1 - 1 - suf]) suf++;
+  a1 -= suf; b1 -= suf;
 
-  const max = N + M;
+  const core = myersCore(a, a0, a1, b, b0, b1, ctx.maxD);
+  if (core) {
+    for (let i = 0; i < core.length; i++) out.push(core[i]);
+  } else if (!(depth < 12 && patience(a, a0, a1, b, b0, b1, out, ctx, depth))) {
+    for (let i = a0; i < a1; i++) out.push(-1);
+    for (let j = b0; j < b1; j++) out.push(1);
+    ctx.approx = true;
+  }
+  for (let i = 0; i < suf; i++) out.push(0);
+}
+
+// 구간 안에서 양쪽에 딱 한 번씩 나오는 줄을 기준점으로 삼아 나눠 비교한다. 기준점이 없으면 false.
+function patience(a, a0, a1, b, b0, b1, out, ctx, depth) {
+  const seen = new Map();
+  for (let i = a0; i < a1; i++) {
+    const e = seen.get(a[i]);
+    if (e) e.ca++; else seen.set(a[i], { ca: 1, cb: 0, ia: i, ib: -1 });
+  }
+  for (let j = b0; j < b1; j++) {
+    const e = seen.get(b[j]);
+    if (e) { e.cb++; e.ib = j; }
+  }
+  const cand = [];   // 왼쪽 순서대로 정렬된 기준점 후보
+  for (const e of seen.values()) if (e.ca === 1 && e.cb === 1) cand.push(e);
+  if (!cand.length) return false;
+  cand.sort((p, q) => p.ia - q.ia);
+
+  // 오른쪽 위치가 증가하는 가장 긴 부분열 (LIS, O(n log n))
+  const tails = [], prev = new Int32Array(cand.length);
+  for (let i = 0; i < cand.length; i++) {
+    let lo = 0, hi = tails.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cand[tails[mid]].ib < cand[i].ib) lo = mid + 1; else hi = mid; }
+    prev[i] = lo > 0 ? tails[lo - 1] : -1;
+    tails[lo] = i;
+  }
+  const anchors = [];
+  for (let i = tails[tails.length - 1]; i >= 0; i = prev[i]) anchors.push(cand[i]);
+  anchors.reverse();
+
+  let pa = a0, pb = b0;
+  for (const an of anchors) {
+    diffRange(a, pa, an.ia, b, pb, an.ib, out, ctx, depth + 1);
+    out.push(0);
+    pa = an.ia + 1; pb = an.ib + 1;
+  }
+  diffRange(a, pa, a1, b, pb, b1, out, ctx, depth + 1);
+  return true;
+}
+
+// a[a0..a1) 와 b[b0..b1) 의 최소 편집 목록. 다른 개수가 maxD 를 넘으면 null.
+function myersCore(a, a0, a1, b, b0, b1, maxD) {
+  const N = a1 - a0, M = b1 - b0;
+  if (N === 0) return new Array(M).fill(1);
+  if (M === 0) return new Array(N).fill(-1);
+
+  const max = Math.min(N + M, maxD);
   const off = max + 1;
   const V = new Int32Array(2 * max + 3);
   const trace = [];
-  V[off + 1] = 0;
 
   let D = -1;
   outer:
@@ -428,11 +495,12 @@ function myersCore(A, B) {
         ? V[off + k + 1]
         : V[off + k - 1] + 1;
       let y = x - k;
-      while (x < N && y < M && A[x] === B[y]) { x++; y++; }
+      while (x < N && y < M && a[a0 + x] === b[b0 + y]) { x++; y++; }
       V[off + k] = x;
       if (x >= N && y >= M) { D = d; break outer; }
     }
   }
+  if (D < 0) return null;
 
   const rev = [];
   let x = N, y = M;
@@ -443,10 +511,10 @@ function myersCore(A, B) {
     const prevK = (k === -d || (k !== d && v(k - 1) < v(k + 1))) ? k + 1 : k - 1;
     const prevX = v(prevK);
     const prevY = prevX - prevK;
-    while (x > prevX && y > prevY) { rev.push({ op: 0, v: A[x - 1] }); x--; y--; }
+    while (x > prevX && y > prevY) { rev.push(0); x--; y--; }
     if (d > 0) {
-      if (x === prevX) { rev.push({ op: 1, v: B[y - 1] }); y--; }
-      else { rev.push({ op: -1, v: A[x - 1] }); x--; }
+      if (x === prevX) { rev.push(1); y--; }
+      else { rev.push(-1); x--; }
     }
   }
   return rev.reverse();
@@ -461,25 +529,39 @@ function splitLines(text) {
 
 const TOKEN_RE = /\s+|[A-Za-z0-9_À-ɏЀ-ӿᄀ-ᇿ㄰-㆏가-힯぀-ヿ一-鿿]+|[^\s]/g;
 
+const isWs = t => /^\s+$/.test(t);
+
 // 한 줄 안에서 바뀐 단어를 찾는다. 결과: 각 쪽의 [{t, ch}] (ch: 바뀐 부분)
-function inlineDiff(oldText, newText) {
-  const parts = diffSeq(oldText.match(TOKEN_RE) || [], newText.match(TOKEN_RE) || []);
+// ignoreWs 면 공백 덩어리는 서로 같은 것으로 보고, 바뀐 공백도 표시하지 않는다.
+function inlineDiff(oldText, newText, ignoreWs) {
+  const ta = oldText.match(TOKEN_RE) || [];
+  const tb = newText.match(TOKEN_RE) || [];
+  if (ta.length + tb.length > WORD_MAX_TOKENS) {   // 아주 긴 줄은 줄 전체를 바뀐 것으로
+    return { left: [{ t: oldText, ch: true }], right: [{ t: newText, ch: true }] };
+  }
+  const key = ignoreWs ? (t => isWs(t) ? ' ' : t) : (t => t);
+  const ops = diffKeys(ta.map(key), tb.map(key), { maxD: WORD_MAX_D, approx: false });
+
   const left = [], right = [];
   const push = (arr, t, ch) => {
     const last = arr[arr.length - 1];
     if (last && last.ch === ch) last.t += t; else arr.push({ t, ch });
   };
-  for (const p of parts) {
-    if (p.op === 0) { push(left, p.v, false); push(right, p.v, false); }
-    else if (p.op < 0) push(left, p.v, true);
-    else push(right, p.v, true);
+  let i = 0, j = 0;
+  for (const op of ops) {
+    if (op === 0) { push(left, ta[i++], false); push(right, tb[j++], false); }
+    else if (op < 0) { const t = ta[i++]; push(left, t, !(ignoreWs && isWs(t))); }
+    else { const t = tb[j++]; push(right, t, !(ignoreWs && isWs(t))); }
   }
   return { left, right };
 }
 
 // 줄 단위 비교 → 화면 행 목록
-function buildRows(origText, modText) {
-  const ops = diffSeq(splitLines(origText), splitLines(modText));
+function buildRows(origText, modText, opts) {
+  const A = splitLines(origText), B = splitLines(modText);
+  const key = opts.ignoreWs ? (s => s.replace(/\s+/g, '')) : (s => s);
+  const ctx = { maxD: LINE_MAX_D, approx: false };
+  const ops = diffKeys(A.map(key), B.map(key), ctx);
   const rows = [];
   let dels = [], adds = [];
 
@@ -488,7 +570,7 @@ function buildRows(origText, modText) {
     for (let j = 0; j < n; j++) {
       const l = dels[j], r = adds[j];
       if (l !== undefined && r !== undefined) {
-        const seg = inlineDiff(l, r);
+        const seg = inlineDiff(l, r, opts.ignoreWs);
         rows.push({ type: 'mod', left: { text: l, seg: seg.left }, right: { text: r, seg: seg.right } });
       } else if (l !== undefined) {
         rows.push({ type: 'del', left: { text: l }, right: null });
@@ -499,10 +581,11 @@ function buildRows(origText, modText) {
     dels = []; adds = [];
   };
 
-  for (const o of ops) {
-    if (o.op === 0) { flush(); rows.push({ type: 'same', left: { text: o.v }, right: { text: o.v } }); }
-    else if (o.op < 0) dels.push(o.v);
-    else adds.push(o.v);
+  let i = 0, j = 0;
+  for (const op of ops) {
+    if (op === 0) { flush(); rows.push({ type: 'same', left: { text: A[i++] }, right: { text: B[j++] } }); }
+    else if (op < 0) dels.push(A[i++]);
+    else adds.push(B[j++]);
   }
   flush();
 
@@ -511,7 +594,7 @@ function buildRows(origText, modText) {
     if (r.left) r.left.num = ln++;
     if (r.right) r.right.num = rn++;
   }
-  return rows;
+  return { rows, approx: ctx.approx };
 }
 
 /* ================================================================
@@ -672,14 +755,34 @@ $('rows').addEventListener('click', e => {
 });
 $('only-changes').addEventListener('change', () => { state.expanded.clear(); render(); });
 
+let comparing = false;
 function compare() {
+  if (comparing) return;
   const a = inputs.left.value, b = inputs.right.value;
   if (!a && !b) {
     toast('Paste text or open a file on both sides first.');
     inputs.left.focus();
     return;
   }
-  state.rows = buildRows(a, b);
+  // 버튼에 진행 표시를 먼저 그린 뒤 계산한다
+  comparing = true;
+  const btn = $('btn-compare');
+  btn.setAttribute('aria-busy', 'true');
+  btn.innerHTML = '<span class="spin" aria-hidden="true"></span>Comparing';
+  setTimeout(() => {
+    try { runCompare(a, b); }
+    finally {
+      comparing = false;
+      btn.removeAttribute('aria-busy');
+      btn.textContent = 'Compare';
+    }
+  }, 30);
+}
+
+function runCompare(a, b) {
+  const res = buildRows(a, b, { ignoreWs: $('ignore-ws').checked });
+  state.rows = res.rows;
+  $('approx-note').hidden = !res.approx;
   state.expanded.clear();
   $('head-left').textContent = fileNames.left ? `Original · ${fileNames.left}` : 'Original';
   $('head-right').textContent = fileNames.right ? `Modified · ${fileNames.right}` : 'Modified';
@@ -757,6 +860,9 @@ document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('cl
 $('file-input').addEventListener('change', e => loadFile(openSide, e.target.files[0]));
 
 $('btn-compare').addEventListener('click', compare);
+$('ignore-ws').addEventListener('change', () => {
+  if (state.rows.length) compare();
+});
 $('btn-swap').addEventListener('click', () => {
   [inputs.left.value, inputs.right.value] = [inputs.right.value, inputs.left.value];
   const l = fileNames.left, r = fileNames.right;
