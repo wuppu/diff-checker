@@ -23,6 +23,10 @@ A side-by-side text diff viewer in a single HTML file. No install, no server, no
 - Reads UTF-8 and EUC-KR files
 - System / Light / Dark theme; works on phones
 
+### License
+
+[MIT](LICENSE)
+
 ## 한국어
 
 HTML 파일 하나로 된 텍스트 비교 도구다. 설치나 서버, 외부 라이브러리 없이 오프라인에서도 동작한다.
@@ -43,3 +47,7 @@ HTML 파일 하나로 된 텍스트 비교 도구다. 설치나 서버, 외부 �
 - 큰 파일 대응: 다른 곳이 너무 많으면 일부 구간을 통째로 표시
 - UTF-8, EUC-KR 파일 읽기
 - 시스템 / 라이트 / 다크 화면 모드, 휴대폰 화면 지원
+
+### 라이선스
+
+[MIT](LICENSE)
