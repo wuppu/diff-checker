@@ -1,408 +1,1001 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Clean Diff Viewer</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Diff Viewer</title>
+<script>
+  // 저장된 화면 모드를 그리기 전에 적용 (깜빡임 방지)
+  try {
+    const t = localStorage.getItem('diff-theme');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #F4F6F9;
+    --surface: #FFFFFF;
+    --surface-2: #EEF1F5;
+    --line: #DCE1E8;
+    --line-soft: #EBEEF2;
+    --ink: #18202B;
+    --ink-2: #5B6676;
+    --ink-3: #8A94A3;
+    --accent: #1F5BD6;
+    --accent-hover: #1A4DB8;
+    --accent-ink: #FFFFFF;
+    --accent-soft: rgba(31, 91, 214, 0.12);
+    --del-bg: #FCEBEC;
+    --del-hl: #F5C2C6;
+    --del-ink: #9E1C25;
+    --del-mark: #D0454F;
+    --add-bg: #E6F5EC;
+    --add-hl: #B3E1C4;
+    --add-ink: #135F34;
+    --add-mark: #2E9A5B;
+    --hatch: rgba(24, 32, 43, 0.06);
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsdiff/5.1.0/diff.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
-
-  <style>
-    :root {
-      --primary-color: #2563eb;
-      --primary-hover: #1d4ed8;
-      --bg-color: #f3f4f6;
-      --card-bg: #ffffff;
-      --border-color: #e5e7eb;
-      --text-main: #1f2937;
-      --text-sub: #6b7280;
-
-      /* 배경색 */
-      --diff-del-bg: #fecaca;
-      --diff-del-text: #991b1b;
-      --diff-add-bg: #bbf7d0;
-      --diff-add-text: #166534;
-      --diff-empty-bg: #f9fafb;
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+    --font-mono: "Cascadia Mono", Consolas, "D2Coding", "Malgun Gothic", monospace;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #12161D;
+    --surface: #1A2029;
+    --surface-2: #222A35;
+    --line: #2E3744;
+    --line-soft: #252D38;
+    --ink: #E3E8EF;
+    --ink-2: #A3AEBD;
+    --ink-3: #707C8C;
+    --accent: #6A9CF7;
+    --accent-hover: #86AFFA;
+    --accent-ink: #0E1830;
+    --accent-soft: rgba(106, 156, 247, 0.16);
+    --del-bg: #3A1E23;
+    --del-hl: #6E2C34;
+    --del-ink: #FFB8BD;
+    --del-mark: #E2626B;
+    --add-bg: #173322;
+    --add-hl: #255C38;
+    --add-ink: #A8EABF;
+    --add-mark: #4CBB78;
+    --hatch: rgba(227, 232, 239, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #12161D;
+      --surface: #1A2029;
+      --surface-2: #222A35;
+      --line: #2E3744;
+      --line-soft: #252D38;
+      --ink: #E3E8EF;
+      --ink-2: #A3AEBD;
+      --ink-3: #707C8C;
+      --accent: #6A9CF7;
+      --accent-hover: #86AFFA;
+      --accent-ink: #0E1830;
+      --accent-soft: rgba(106, 156, 247, 0.16);
+      --del-bg: #3A1E23;
+      --del-hl: #6E2C34;
+      --del-ink: #FFB8BD;
+      --del-mark: #E2626B;
+      --add-bg: #173322;
+      --add-hl: #255C38;
+      --add-ink: #A8EABF;
+      --add-mark: #4CBB78;
+      --hatch: rgba(227, 232, 239, 0.05);
     }
+  }
 
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: var(--bg-color);
-      color: var(--text-main);
-      margin: 0;
-      padding: 40px 20px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-    header { text-align: center; margin-bottom: 30px; }
-    h1 { font-size: 24px; font-weight: 600; margin: 0 0 8px 0; letter-spacing: -0.5px; }
-    p { font-size: 14px; color: var(--text-sub); margin: 0; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 24px 24px 64px; }
 
-    .main-container { width: 100%; max-width: 1400px; display: flex; flex-direction: column; gap: 20px; }
+  /* ── 머리줄 ── */
+  .top {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    margin-bottom: 20px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand svg { flex-shrink: 0; }
+  .brand h1 { font-size: 18px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
 
-    .input-card {
-      background-color: var(--card-bg);
-      border-radius: 12px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-      padding: 20px;
-      border: 1px solid var(--border-color);
-    }
+  .seg {
+    display: inline-flex; background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; padding: 4px 12px; border-radius: 6px;
+    font-size: 13px; color: var(--ink-2); cursor: pointer; white-space: nowrap;
+  }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 
-    .input-group { display: flex; gap: 20px; }
-    .input-box { flex: 1; display: flex; flex-direction: column; position: relative; }
+  /* ── 입력 ── */
+  .inputs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  }
+  .pane {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    display: flex; flex-direction: column; min-width: 0; position: relative;
+  }
+  .pane-head {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .pane-title { font-weight: 600; font-size: 14px; }
+  .pane-title .side-dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 8px;
+    vertical-align: 1px;
+  }
+  .pane[data-side="left"] .side-dot { background: var(--del-mark); }
+  .pane[data-side="right"] .side-dot { background: var(--add-mark); }
+  .file-name {
+    font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-width: 0; flex: 1;
+  }
+  .pane-head .spacer { flex: 1; }
+  .btn-link {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+    font-size: 12px; padding: 3px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  }
+  .btn-link:hover { color: var(--ink); border-color: var(--ink-3); }
 
-    label {
-      font-size: 13px; font-weight: 600; color: var(--text-sub); margin-bottom: 8px;
-      text-transform: uppercase; letter-spacing: 0.5px; display: flex; justify-content: space-between;
-    }
+  textarea {
+    width: 100%; height: 260px; resize: vertical; border: 0; background: transparent;
+    padding: 12px 14px; font-family: var(--font-mono); font-size: 13px; line-height: 20px;
+    font-variant-ligatures: none; tab-size: 4; border-radius: 0 0 10px 10px;
+  }
+  textarea:focus { outline: none; }
+  .pane:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  textarea::placeholder { color: var(--ink-3); }
+  .pane-foot {
+    font-size: 12px; color: var(--ink-3); padding: 6px 14px; border-top: 1px solid var(--line-soft);
+  }
 
-    .drag-hint { font-size: 11px; color: var(--primary-color); font-weight: 500; text-transform: none; }
+  .pane.drag-over { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .pane.drag-over::after {
+    content: "Drop to load file"; position: absolute; inset: 0; border-radius: 10px;
+    background: color-mix(in srgb, var(--surface) 86%, var(--accent));
+    display: flex; align-items: center; justify-content: center;
+    color: var(--accent); font-weight: 600; pointer-events: none;
+  }
 
-    textarea {
-      width: 100%; height: 250px; padding: 12px; border: 1px solid var(--border-color);
-      border-radius: 8px; resize: vertical; font-family: 'JetBrains Mono', 'Consolas', monospace;
-      font-size: 13px; line-height: 1.5; box-sizing: border-box; background-color: #fafafa;
-      transition: all 0.2s;
-    }
-    textarea:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); background-color: #fff; }
-    textarea.drag-over { border-color: var(--primary-color); background-color: #eff6ff; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.2); }
+  .actions {
+    display: flex; align-items: center; gap: 8px; margin: 14px 0 24px;
+  }
+  .actions .spacer { flex: 1; }
+  .hint { font-size: 12px; color: var(--ink-3); }
+  kbd {
+    font-family: var(--font-ui); font-size: 11px; padding: 1px 5px; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 4px; background: var(--surface); color: var(--ink-2);
+  }
+  .btn {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    padding: 8px 16px; border-radius: 7px; font-size: 14px; font-weight: 500; cursor: pointer;
+    white-space: nowrap; transition: background-color .15s, border-color .15s;
+  }
+  .btn:hover { border-color: var(--ink-3); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; padding: 8px 22px; }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn svg { vertical-align: -3px; margin-right: 6px; }
 
-    .actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 10px; }
+  /* ── 결과 ── */
+  .result { display: none; }
+  .result.show { display: block; }
 
-    button {
-      padding: 10px 24px; border: none; border-radius: 8px; font-weight: 500; cursor: pointer;
-      font-size: 14px; font-family: 'Inter', sans-serif; transition: all 0.2s ease;
-    }
-    .btn-primary { background-color: var(--primary-color); color: white; box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2); }
-    .btn-primary:hover { background-color: var(--primary-hover); transform: translateY(-1px); }
-    .btn-secondary { background-color: white; color: var(--text-main); border: 1px solid var(--border-color); }
-    .btn-secondary:hover { background-color: #f9fafb; border-color: #d1d5db; }
+  .summary {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px;
+    background: var(--surface); border: 1px solid var(--line); border-bottom: 0;
+    border-radius: 10px 10px 0 0; padding: 10px 14px;
+  }
+  .stats { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+  .stat b { font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; margin-right: 4px; }
+  .stat::before {
+    content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px;
+  }
+  .stat.mod::before { background: linear-gradient(90deg, var(--del-mark) 50%, var(--add-mark) 50%); }
+  .stat.del::before { background: var(--del-mark); }
+  .stat.add::before { background: var(--add-mark); }
+  .stale {
+    font-size: 12px; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 999px;
+    display: none;
+  }
+  .result.is-stale .stale { display: inline-block; }
+  .summary .spacer { flex: 1; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; user-select: none; white-space: nowrap; }
+  .toggle input { width: 15px; height: 15px; accent-color: var(--accent); margin: 0; }
 
-    #result-container {
-      background-color: var(--card-bg); border-radius: 12px;
-      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); border: 1px solid var(--border-color);
-      overflow: hidden; display: none;
-    }
+  .board {
+    display: grid; grid-template-columns: minmax(0, 1fr) 16px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 0 0 10px 10px;
+  }
+  .result.is-stale .diff { opacity: .55; }
 
-    .diff-header {
-      display: flex; border-bottom: 1px solid var(--border-color);
-      background-color: #f9fafb; font-size: 12px; font-weight: 600; color: var(--text-sub);
-    }
-    .diff-header .pane { padding: 10px 15px; width: 50%; }
+  .col-head {
+    display: grid; grid-template-columns: 1fr 1fr;
+    background: var(--surface-2); border-bottom: 1px solid var(--line);
+    font-size: 12px; font-weight: 600; color: var(--ink-2);
+    position: sticky; top: 0; z-index: 2;
+  }
+  .col-head div { padding: 6px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .col-head div + div { border-left: 1px solid var(--line); }
 
-    .diff-body { font-family: 'JetBrains Mono', 'Consolas', monospace; font-size: 12px; line-height: 22px; }
-    .diff-row { display: flex; border-bottom: 1px solid #f3f4f6; }
-    .diff-row:last-child { border-bottom: none; }
+  .rows {
+    font-family: var(--font-mono); font-size: 12.5px; line-height: 20px; font-variant-ligatures: none;
+    tab-size: 4;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; }
+  .cell { display: grid; grid-template-columns: 52px minmax(0, 1fr); min-width: 0; }
+  .cell + .cell { border-left: 1px solid var(--line); }
+  .ln {
+    text-align: right; padding: 0 10px 0 0; color: var(--ink-3); user-select: none;
+    border-right: 1px solid var(--line-soft); font-variant-numeric: tabular-nums;
+  }
+  .tx { padding: 0 12px; white-space: pre-wrap; word-break: break-all; }
+  .cell.del { background: var(--del-bg); }
+  .cell.del .tx, .cell.del .ln { color: var(--del-ink); }
+  .cell.add { background: var(--add-bg); }
+  .cell.add .tx, .cell.add .ln { color: var(--add-ink); }
+  .cell.empty { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--hatch) 6px 7px); }
+  .cell.del mark { background: var(--del-hl); color: inherit; font-weight: 650; }
+  .cell.add mark { background: var(--add-hl); color: inherit; font-weight: 650; }
 
-    .pane { width: 50%; display: flex; }
-    .pane.left { border-right: 1px solid var(--border-color); }
+  .fold {
+    display: block; width: 100%; border: 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft);
+    background: var(--surface-2); color: var(--ink-2); font-family: var(--font-ui); font-size: 12px;
+    padding: 3px 14px; text-align: left; cursor: pointer;
+  }
+  .fold:hover { color: var(--accent); }
 
-    .line-num {
-      width: 40px; text-align: right; padding-right: 12px; color: #9ca3af;
-      background-color: #f9fafb; user-select: none; flex-shrink: 0; border-right: 1px solid #eee;
-    }
-    .line-content { flex: 1; padding-left: 12px; white-space: pre-wrap; word-break: break-all; color: var(--text-main); }
+  .nodiff { padding: 36px 16px; text-align: center; color: var(--ink-2); font-family: var(--font-ui); }
+  .nodiff strong { display: block; color: var(--ink); font-size: 15px; margin-bottom: 4px; }
 
-    /* === 스타일 === */
-    .removed { background-color: var(--diff-del-bg); color: var(--diff-del-text); font-weight: 700; }
-    .added { background-color: var(--diff-add-bg); color: var(--diff-add-text); font-weight: 700; }
-    .empty { background-color: var(--diff-empty-bg); }
+  /* 변경 지도 */
+  .map-col { border-left: 1px solid var(--line); background: var(--surface-2); border-radius: 0 0 10px 0; }
+  .map {
+    position: sticky; top: 8px; height: 200px; margin: 4px 3px; cursor: pointer; border-radius: 3px;
+  }
+  .map i { position: absolute; left: 0; right: 0; min-height: 2px; border-radius: 1px; }
+  .map i.del { background: var(--del-mark); }
+  .map i.add { background: var(--add-mark); }
+  .map i.mod { background: linear-gradient(90deg, var(--del-mark) 50%, var(--add-mark) 50%); }
+  .map .view {
+    position: absolute; left: -2px; right: -2px; border: 1px solid var(--ink-3); border-radius: 3px;
+    background: rgba(127, 127, 127, 0.08); pointer-events: none;
+  }
+  .row.flash .cell { box-shadow: inset 0 0 0 2px var(--accent); }
 
-    /* === 핵심: 화살표 전용 스타일 (폰트 강제 고정) === */
-    .arrow-fixed {
-      font-family: 'Consolas', monospace !important; /* 무조건 고정폭 폰트 사용 */
-      font-weight: normal; /* 볼드체 상속 방지 (원하면 700으로 변경 가능) */
-      display: inline-block;
-    }
-  </style>
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px;
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .toast.show { opacity: 1; }
+
+  /* ── 좁은 화면 ── */
+  @media (max-width: 760px) {
+    .wrap { padding: 16px 16px 48px; }
+    .inputs { grid-template-columns: 1fr; gap: 12px; }
+    textarea { height: 170px; }
+    .actions { flex-wrap: wrap; }
+    .actions .hint, .actions .spacer { display: none; }
+    .actions .btn { flex: 1 1 0; padding-left: 8px; padding-right: 8px; }
+    .actions .btn-primary { flex: 1 1 100%; order: -1; }
+    .summary .spacer { display: none; }
+    .summary .btn { flex: 1 1 100%; }
+    .board { grid-template-columns: minmax(0, 1fr); }
+    .map-col { display: none; }
+    .col-head { display: none; }
+    .row { grid-template-columns: 1fr; }
+    .cell + .cell { border-left: 0; }
+    .cell.empty { display: none; }
+    .row.same .cell.r { display: none; }
+    .cell { grid-template-columns: 44px minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
 </head>
 <body>
+<div class="wrap">
 
-<header>
-  <h1>Clean Diff Viewer</h1>
-  <p>Drag & Drop files or Paste text to compare.</p>
-</header>
-
-<div class="main-container">
-
-  <div class="input-card">
-    <div class="input-group">
-      <div class="input-box">
-        <label>Original <span class="drag-hint">Drop file here</span></label>
-        <textarea id="original" placeholder="Paste text or Drag & Drop file here..."></textarea>
-      </div>
-      <div class="input-box">
-        <label>Modified <span class="drag-hint">Drop file here</span></label>
-        <textarea id="changed" placeholder="Paste text or Drag & Drop file here..."></textarea>
-      </div>
+  <header class="top">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <rect x="1" y="2" width="9" height="18" rx="2" fill="var(--del-mark)" opacity=".85"/>
+        <rect x="12" y="2" width="9" height="18" rx="2" fill="var(--add-mark)" opacity=".85"/>
+        <rect x="3" y="6" width="5" height="2" rx="1" fill="#fff"/>
+        <rect x="14" y="10" width="5" height="2" rx="1" fill="#fff"/>
+        <rect x="14" y="14" width="3" height="2" rx="1" fill="#fff"/>
+      </svg>
+      <h1>Diff Viewer</h1>
     </div>
-    <div class="actions">
-      <button class="btn-secondary" onclick="downloadExcel()">Excel Download</button>
-      <button class="btn-primary" onclick="processDiff()">Compare</button>
+    <div class="seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-btn="system">System</button>
+      <button type="button" data-theme-btn="light">Light</button>
+      <button type="button" data-theme-btn="dark">Dark</button>
     </div>
+  </header>
+
+  <section class="inputs">
+    <div class="pane" data-side="left">
+      <div class="pane-head">
+        <span class="pane-title"><span class="side-dot"></span>Original</span>
+        <span class="file-name" id="name-left"></span>
+        <button type="button" class="btn-link" data-open="left">Open file</button>
+      </div>
+      <textarea id="original" spellcheck="false" placeholder="Paste text or drop a file here"></textarea>
+      <div class="pane-foot" id="count-left">0 lines</div>
+    </div>
+    <div class="pane" data-side="right">
+      <div class="pane-head">
+        <span class="pane-title"><span class="side-dot"></span>Modified</span>
+        <span class="file-name" id="name-right"></span>
+        <button type="button" class="btn-link" data-open="right">Open file</button>
+      </div>
+      <textarea id="changed" spellcheck="false" placeholder="Paste text or drop a file here"></textarea>
+      <div class="pane-foot" id="count-right">0 lines</div>
+    </div>
+  </section>
+  <input type="file" id="file-input" hidden>
+
+  <div class="actions">
+    <button type="button" class="btn" id="btn-swap">Swap sides</button>
+    <button type="button" class="btn" id="btn-clear">Clear</button>
+    <span class="spacer"></span>
+    <span class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+    <button type="button" class="btn btn-primary" id="btn-compare">Compare</button>
   </div>
 
-  <div id="result-container">
-    <div class="diff-header">
-      <div class="pane">ORIGINAL</div>
-      <div class="pane" style="border-left: 1px solid #e5e7eb;">MODIFIED</div>
+  <section class="result" id="result" aria-live="polite">
+    <div class="summary">
+      <div class="stats" id="stats"></div>
+      <span class="stale">Inputs changed. Compare again.</span>
+      <span class="spacer"></span>
+      <label class="toggle"><input type="checkbox" id="only-changes"> Changes only</label>
+      <button type="button" class="btn" id="btn-excel">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"/></svg>Download Excel
+      </button>
     </div>
-    <div id="result-body" class="diff-body"></div>
-  </div>
+    <div class="board">
+      <div class="diff">
+        <div class="col-head"><div id="head-left">Original</div><div id="head-right">Modified</div></div>
+        <div class="rows" id="rows"></div>
+      </div>
+      <div class="map-col"><div class="map" id="map" title="Change map: click to jump"></div></div>
+    </div>
+  </section>
 
 </div>
+<div class="toast" id="toast" role="status"></div>
 
 <script>
-  // === 드래그 앤 드롭 ===
-  function setupDragAndDrop(elementId) {
-    const textarea = document.getElementById(elementId);
-    textarea.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); textarea.classList.add('drag-over'); });
-    textarea.addEventListener('dragleave', (e) => { e.preventDefault(); e.stopPropagation(); textarea.classList.remove('drag-over'); });
-    textarea.addEventListener('drop', (e) => {
-      e.preventDefault(); e.stopPropagation(); textarea.classList.remove('drag-over');
-      if (e.dataTransfer.files.length > 0) {
-        const reader = new FileReader();
-        reader.onload = (ev) => { textarea.value = ev.target.result; };
-        reader.readAsText(e.dataTransfer.files[0]);
-      }
-    });
-  }
-  setupDragAndDrop('original');
-  setupDragAndDrop('changed');
+'use strict';
 
-  // === Diff 로직 ===
-  let globalDiffRows = [];
+/* ================================================================
+ * 1. Diff (Myers O(ND))
+ * ================================================================ */
 
-  // HTML 문자열에서 화살표(-->)만 찾아서 폰트 강제 적용 span으로 감싸는 함수
-  function fixArrowFont(htmlStr) {
-    // escapeHtml이 먼저 실행되므로 '>'는 '&gt;'로 변환된 상태임
-    // 따라서 '--&gt;'를 찾아서 교체해야 함
-    return htmlStr.replace(/--&gt;/g, '<span class="arrow-fixed">--&gt;</span>');
-  }
+// 두 배열의 최소 편집 목록을 돌려준다. 결과: [{op: 0|-1|1, v}] (0 같음, -1 삭제, 1 추가)
+function diffSeq(a, b) {
+  let pre = 0;
+  while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+  let suf = 0;
+  while (suf < a.length - pre && suf < b.length - pre &&
+         a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
 
-  function getInlineDiff(oldText, newText) {
-    const parts = Diff.diffWordsWithSpace(oldText, newText);
+  const out = [];
+  for (let i = 0; i < pre; i++) out.push({ op: 0, v: a[i] });
+  const A = a.slice(pre, a.length - suf);
+  const B = b.slice(pre, b.length - suf);
+  for (const e of myersCore(A, B)) out.push(e);
+  for (let i = a.length - suf; i < a.length; i++) out.push({ op: 0, v: a[i] });
+  return out;
+}
 
-    let leftHtml = '';
-    let rightHtml = '';
-    let leftRich = [];
-    let rightRich = [];
+function myersCore(A, B) {
+  const N = A.length, M = B.length;
+  if (N === 0) return B.map(v => ({ op: 1, v }));
+  if (M === 0) return A.map(v => ({ op: -1, v }));
 
-    const colorRed = { argb: 'FF991B1B' };
-    const colorGreen = { argb: 'FF166534' };
+  const max = N + M;
+  const off = max + 1;
+  const V = new Int32Array(2 * max + 3);
+  const trace = [];
+  V[off + 1] = 0;
 
-    parts.forEach(part => {
-      const rawText = part.value;
-      const escText = escapeHtml(rawText);
-
-      // HTML 생성: span 없이 텍스트만 나열 (박스 제거)
-      // 나중에 fixArrowFont 함수로 화살표만 따로 처리할 것임
-      if (part.removed) { leftHtml += escText; }
-      else if (part.added) { rightHtml += escText; }
-      else { leftHtml += escText; rightHtml += escText; }
-
-      // 엑셀 Rich Text
-      if (part.removed) { leftRich.push({ text: rawText, font: { bold: true, color: colorRed } }); }
-      else if (part.added) { rightRich.push({ text: rawText, font: { bold: true, color: colorGreen } }); }
-      else {
-        leftRich.push({ text: rawText, font: { bold: true, color: colorRed } });
-        rightRich.push({ text: rawText, font: { bold: true, color: colorGreen } });
-      }
-    });
-
-    return { leftHtml, rightHtml, leftRich, rightRich };
-  }
-
-  function processDiff() {
-    const originalText = document.getElementById('original').value;
-    const changedText = document.getElementById('changed').value;
-    const resultContainer = document.getElementById('result-container');
-    const resultBody = document.getElementById('result-body');
-
-    resultBody.innerHTML = '';
-    globalDiffRows = [];
-
-    if (!originalText && !changedText) {
-      alert("Please enter text or drop files to compare.");
-      return;
+  let D = -1;
+  outer:
+  for (let d = 0; d <= max; d++) {
+    trace.push(V.slice(off - d - 1, off + d + 2));   // d 단계 직전 상태
+    for (let k = -d; k <= d; k += 2) {
+      let x = (k === -d || (k !== d && V[off + k - 1] < V[off + k + 1]))
+        ? V[off + k + 1]
+        : V[off + k - 1] + 1;
+      let y = x - k;
+      while (x < N && y < M && A[x] === B[y]) { x++; y++; }
+      V[off + k] = x;
+      if (x >= N && y >= M) { D = d; break outer; }
     }
+  }
 
-    resultContainer.style.display = 'block';
+  const rev = [];
+  let x = N, y = M;
+  for (let d = D; d >= 0; d--) {
+    const snap = trace[d];
+    const v = k => snap[k + d + 1];
+    const k = x - y;
+    const prevK = (k === -d || (k !== d && v(k - 1) < v(k + 1))) ? k + 1 : k - 1;
+    const prevX = v(prevK);
+    const prevY = prevX - prevK;
+    while (x > prevX && y > prevY) { rev.push({ op: 0, v: A[x - 1] }); x--; y--; }
+    if (d > 0) {
+      if (x === prevX) { rev.push({ op: 1, v: B[y - 1] }); y--; }
+      else { rev.push({ op: -1, v: A[x - 1] }); x--; }
+    }
+  }
+  return rev.reverse();
+}
 
-    const diff = Diff.diffLines(originalText, changedText);
+function splitLines(text) {
+  if (!text) return [];
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
 
+const TOKEN_RE = /\s+|[A-Za-z0-9_À-ɏЀ-ӿᄀ-ᇿ㄰-㆏가-힯぀-ヿ一-鿿]+|[^\s]/g;
+
+// 한 줄 안에서 바뀐 단어를 찾는다. 결과: 각 쪽의 [{t, ch}] (ch: 바뀐 부분)
+function inlineDiff(oldText, newText) {
+  const parts = diffSeq(oldText.match(TOKEN_RE) || [], newText.match(TOKEN_RE) || []);
+  const left = [], right = [];
+  const push = (arr, t, ch) => {
+    const last = arr[arr.length - 1];
+    if (last && last.ch === ch) last.t += t; else arr.push({ t, ch });
+  };
+  for (const p of parts) {
+    if (p.op === 0) { push(left, p.v, false); push(right, p.v, false); }
+    else if (p.op < 0) push(left, p.v, true);
+    else push(right, p.v, true);
+  }
+  return { left, right };
+}
+
+// 줄 단위 비교 → 화면 행 목록
+function buildRows(origText, modText) {
+  const ops = diffSeq(splitLines(origText), splitLines(modText));
+  const rows = [];
+  let dels = [], adds = [];
+
+  const flush = () => {
+    const n = Math.max(dels.length, adds.length);
+    for (let j = 0; j < n; j++) {
+      const l = dels[j], r = adds[j];
+      if (l !== undefined && r !== undefined) {
+        const seg = inlineDiff(l, r);
+        rows.push({ type: 'mod', left: { text: l, seg: seg.left }, right: { text: r, seg: seg.right } });
+      } else if (l !== undefined) {
+        rows.push({ type: 'del', left: { text: l }, right: null });
+      } else {
+        rows.push({ type: 'add', left: null, right: { text: r } });
+      }
+    }
+    dels = []; adds = [];
+  };
+
+  for (const o of ops) {
+    if (o.op === 0) { flush(); rows.push({ type: 'same', left: { text: o.v }, right: { text: o.v } }); }
+    else if (o.op < 0) dels.push(o.v);
+    else adds.push(o.v);
+  }
+  flush();
+
+  let ln = 1, rn = 1;
+  for (const r of rows) {
+    if (r.left) r.left.num = ln++;
+    if (r.right) r.right.num = rn++;
+  }
+  return rows;
+}
+
+/* ================================================================
+ * 2. 화면
+ * ================================================================ */
+
+const $ = id => document.getElementById(id);
+const inputs = { left: $('original'), right: $('changed') };
+const fileNames = { left: '', right: '' };
+const CONTEXT = 3;
+
+let state = { rows: [], expanded: new Set() };
+
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function cellHtml(side, data, cls) {
+  if (!data) return `<div class="cell ${side} empty"><span class="ln"></span><span class="tx"></span></div>`;
+  let body;
+  if (data.seg) {
+    body = data.seg.map(s => s.ch ? `<mark>${esc(s.t)}</mark>` : esc(s.t)).join('');
+  } else {
+    body = esc(data.text);
+  }
+  return `<div class="cell ${side} ${cls}"><span class="ln">${data.num}</span><span class="tx">${body || ' '}</span></div>`;
+}
+
+function rowHtml(row, i) {
+  const lc = row.type === 'same' ? '' : 'del';
+  const rc = row.type === 'same' ? '' : 'add';
+  return `<div class="row ${row.type}" data-i="${i}" data-t="${row.type}">` +
+    cellHtml('l', row.left, lc) + cellHtml('r', row.right, rc) + '</div>';
+}
+
+function render() {
+  const rows = state.rows;
+  const box = $('rows');
+  const counts = { mod: 0, del: 0, add: 0 };
+  for (const r of rows) if (r.type !== 'same') counts[r.type]++;
+
+  const fmt = (n, word) => `<span class="stat ${word}"><b>${n.toLocaleString()}</b>${
+    { mod: 'modified', del: 'removed', add: 'added' }[word]}</span>`;
+  $('stats').innerHTML = fmt(counts.mod, 'mod') + fmt(counts.del, 'del') + fmt(counts.add, 'add');
+
+  if (rows.length && counts.mod + counts.del + counts.add === 0) {
+    box.innerHTML = `<div class="nodiff"><strong>No differences</strong>Both sides have the same ${rows.length.toLocaleString()} lines.</div>`;
+    updateMap();
+    return;
+  }
+  if (!rows.length) {
+    box.innerHTML = `<div class="nodiff"><strong>Both sides are empty</strong>Paste text or open a file to compare.</div>`;
+    updateMap();
+    return;
+  }
+
+  const onlyChanges = $('only-changes').checked;
+  const html = [];
+
+  if (!onlyChanges) {
+    rows.forEach((r, i) => html.push(rowHtml(r, i)));
+  } else {
+    // 바뀐 줄 앞뒤 CONTEXT 줄만 남기고 나머지는 접는다
+    const keep = new Uint8Array(rows.length);
+    rows.forEach((r, i) => {
+      if (r.type !== 'same') {
+        for (let j = Math.max(0, i - CONTEXT); j <= Math.min(rows.length - 1, i + CONTEXT); j++) keep[j] = 1;
+      }
+    });
     let i = 0;
-    while (i < diff.length) {
-      const part = diff[i];
-      const lines = part.value.split('\n');
-      if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
-
-      if (!part.added && !part.removed) {
-        lines.forEach(line => {
-          globalDiffRows.push({ left: { text: line, type: 'normal' }, right: { text: line, type: 'normal' } });
-        });
-        i++;
-      } else if (part.removed) {
-        if (i + 1 < diff.length && diff[i+1].added) {
-          const nextPart = diff[i+1];
-          const nextLines = nextPart.value.split('\n');
-          if (nextLines.length > 0 && nextLines[nextLines.length - 1] === '') nextLines.pop();
-
-          const maxCount = Math.max(lines.length, nextLines.length);
-          for (let j = 0; j < maxCount; j++) {
-            const lText = lines[j];
-            const rText = nextLines[j];
-
-            if (lText !== undefined && rText !== undefined) {
-              const { leftHtml, rightHtml, leftRich, rightRich } = getInlineDiff(lText, rText);
-              globalDiffRows.push({
-                left: { text: lText, type: 'removed', html: leftHtml, richText: leftRich },
-                right: { text: rText, type: 'added', html: rightHtml, richText: rightRich }
-              });
-            } else {
-              const lNorm = lText !== undefined ? lText : '';
-              const rNorm = rText !== undefined ? rText : '';
-              globalDiffRows.push({
-                left: lText !== undefined ? { text: lNorm, type: 'removed' } : { text: '', type: 'empty' },
-                right: rText !== undefined ? { text: rNorm, type: 'added' } : { text: '', type: 'empty' }
-              });
-            }
-          }
-          i += 2;
-        } else {
-          lines.forEach(line => {
-            globalDiffRows.push({ left: { text: line, type: 'removed' }, right: { text: '', type: 'empty' } });
-          });
-          i++;
-        }
-      } else if (part.added) {
-        lines.forEach(line => {
-          globalDiffRows.push({ left: { text: '', type: 'empty' }, right: { text: line, type: 'added' } });
-        });
-        i++;
+    while (i < rows.length) {
+      if (keep[i]) { html.push(rowHtml(rows[i], i)); i++; continue; }
+      let j = i;
+      while (j < rows.length && !keep[j]) j++;
+      if (state.expanded.has(i)) {
+        for (let k = i; k < j; k++) html.push(rowHtml(rows[k], k));
+      } else {
+        const n = j - i;
+        html.push(`<button type="button" class="fold" data-fold="${i}">Show ${n.toLocaleString()} unchanged line${n > 1 ? 's' : ''}</button>`);
       }
+      i = j;
     }
-
-    let lNum = 1, rNum = 1;
-    globalDiffRows.forEach(row => {
-      row.left.num = row.left.type !== 'empty' ? lNum++ : '';
-      row.right.num = row.right.type !== 'empty' ? rNum++ : '';
-    });
-
-    renderHtml(globalDiffRows);
   }
+  box.innerHTML = html.join('');
+  updateMap();
+}
 
-  function renderHtml(rows) {
-    const resultBody = document.getElementById('result-body');
-    rows.forEach(row => {
-      const div = document.createElement('div');
-      div.className = 'diff-row';
+/* 변경 지도 */
+function updateMap() {
+  const map = $('map');
+  const rowsBox = $('rows');
+  const items = rowsBox.children;
+  const total = items.length;
+  const h = Math.max(60, Math.min(window.innerHeight - 16, rowsBox.offsetHeight - 8));
+  map.style.height = h + 'px';
 
-      // 1. 기본 텍스트 이스케이프 또는 Inline Diff 결과 가져오기
-      let lContent = row.left.html || escapeHtml(row.left.text || '');
-      let rContent = row.right.html || escapeHtml(row.right.text || '');
-
-      // 2. 화살표(->, -->) 폰트 고정 적용
-      // 여기서 'fixArrowFont'를 호출하여 화살표 부분만 span으로 감쌈
-      lContent = fixArrowFont(lContent);
-      rContent = fixArrowFont(rContent);
-
-      div.innerHTML = `
-                    <div class="pane left">
-                        <div class="line-num">${row.left.num}</div>
-                        <div class="line-content ${row.left.type}">${lContent}</div>
-                    </div>
-                    <div class="pane right">
-                        <div class="line-num">${row.right.num}</div>
-                        <div class="line-content ${row.right.type}">${rContent}</div>
-                    </div>
-                `;
-      resultBody.appendChild(div);
-    });
+  const marks = [];
+  if (total && !rowsBox.querySelector('.nodiff')) {
+    let start = -1, type = null;
+    const close = end => {
+      const top = (start / total) * 100;
+      const height = ((end - start) / total) * 100;
+      marks.push(`<i class="${type}" style="top:${top}%;height:${height}%"></i>`);
+    };
+    for (let i = 0; i < total; i++) {
+      const t = items[i].dataset.t;
+      const changed = t && t !== 'same';
+      if (changed && t === type) continue;
+      if (start >= 0) { close(i); start = -1; type = null; }
+      if (changed) { start = i; type = t; }
+    }
+    if (start >= 0) close(total);
   }
+  map.innerHTML = marks.join('') + '<div class="view" id="map-view"></div>';
+  updateMapView();
+}
 
-  async function downloadExcel() {
-    if (globalDiffRows.length === 0) { alert("Please click 'Compare' first."); return; }
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('Diff Result');
+function updateMapView() {
+  const view = $('map-view');
+  const box = $('rows');
+  if (!view || !box.offsetHeight) return;
+  const rect = box.getBoundingClientRect();
+  const visTop = Math.max(0, -rect.top);
+  const visBottom = Math.min(rect.height, window.innerHeight - rect.top);
+  if (visBottom <= visTop) { view.style.display = 'none'; return; }
+  view.style.display = '';
+  view.style.top = (visTop / rect.height * 100) + '%';
+  view.style.height = ((visBottom - visTop) / rect.height * 100) + '%';
+}
 
-    sheet.columns = [
-      { header: 'Line', key: 'lNum', width: 8 }, { header: 'Original Text', key: 'lText', width: 60 },
-      { header: 'Line', key: 'rNum', width: 8 }, { header: 'Modified Text', key: 'rText', width: 60 }
-    ];
-
-    const headerRow = sheet.getRow(1);
-    headerRow.font = { bold: true, size: 12, name: 'Calibri' };
-    headerRow.alignment = { horizontal: 'center', vertical: 'middle' };
-    headerRow.height = 30;
-    headerRow.eachCell((cell) => {
-      cell.fill = { type: 'pattern', pattern:'solid', fgColor:{argb:'FFF3F4F6'} };
-      cell.border = {
-        bottom: { style: 'medium', color: { argb: 'FF9CA3AF' } },
-        right: { style: 'thin', color: { argb: 'FFE5E7EB' } }
-      };
-    });
-
-    globalDiffRows.forEach(row => {
-      const newRow = sheet.addRow({
-        lNum: row.left.num,
-        lText: row.left.richText ? { richText: row.left.richText } : (row.left.text || ''),
-        rNum: row.right.num,
-        rText: row.right.richText ? { richText: row.right.richText } : (row.right.text || '')
-      });
-
-      ['lText', 'rText'].forEach(k => newRow.getCell(k).alignment = { wrapText: true, vertical: 'top', horizontal: 'left' });
-      ['lNum', 'rNum'].forEach(k => newRow.getCell(k).alignment = { vertical: 'top', horizontal: 'center' });
-
-      if (row.left.type === 'removed') {
-        newRow.getCell('lText').font = { bold: true, color: { argb: 'FF991B1B' } };
-        ['lNum', 'lText'].forEach(k => newRow.getCell(k).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFECACA' } });
-      } else if (row.left.type === 'empty') {
-        ['lNum', 'lText'].forEach(k => newRow.getCell(k).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } });
-      }
-
-      if (row.right.type === 'added') {
-        newRow.getCell('rText').font = { bold: true, color: { argb: 'FF166534' } };
-        ['rNum', 'rText'].forEach(k => newRow.getCell(k).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBBF7D0' } });
-      } else if (row.right.type === 'empty') {
-        ['rNum', 'rText'].forEach(k => newRow.getCell(k).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } });
-      }
-
-      newRow.eachCell(cell => { cell.border = { right: {style:'thin', color: {argb:'FFE5E7EB'}} }; });
-    });
-
-    const lastRowIdx = sheet.rowCount;
-    const borderStyle = 'medium';
-    const borderColor = { argb: 'FF000000' };
-
-    sheet.eachRow((row, rowNumber) => {
-      row.eachCell((cell, colNumber) => {
-        const currentBorder = cell.border || {};
-        if (rowNumber === 1) { currentBorder.top = { style: borderStyle, color: borderColor }; }
-        if (rowNumber === lastRowIdx) { currentBorder.bottom = { style: borderStyle, color: borderColor }; }
-        if (colNumber === 1) { currentBorder.left = { style: borderStyle, color: borderColor }; }
-        if (colNumber === 4) { currentBorder.right = { style: borderStyle, color: borderColor }; }
-        cell.border = currentBorder;
-      });
-    });
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    saveAs(blob, 'diff_result.xlsx');
+$('map').addEventListener('click', e => {
+  const map = $('map');
+  const items = $('rows').children;
+  if (!items.length) return;
+  const frac = (e.clientY - map.getBoundingClientRect().top) / map.offsetHeight;
+  let idx = Math.min(items.length - 1, Math.max(0, Math.floor(frac * items.length)));
+  // 근처에 바뀐 줄이 있으면 그 줄로 맞춘다
+  for (let d = 0; d < 6; d++) {
+    for (const k of [idx + d, idx - d]) {
+      const el = items[k];
+      if (el && el.dataset.t && el.dataset.t !== 'same') { idx = k; d = 99; break; }
+    }
   }
+  const target = items[idx];
+  target.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  target.classList.add('flash');
+  setTimeout(() => target.classList.remove('flash'), 900);
+});
 
-  function escapeHtml(text) {
-    if (!text) return '';
-    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+window.addEventListener('scroll', updateMapView, { passive: true });
+window.addEventListener('resize', () => { if (state.rows.length) updateMap(); });
+
+$('rows').addEventListener('click', e => {
+  const btn = e.target.closest('.fold');
+  if (!btn) return;
+  state.expanded.add(Number(btn.dataset.fold));
+  render();
+});
+$('only-changes').addEventListener('change', () => { state.expanded.clear(); render(); });
+
+function compare() {
+  const a = inputs.left.value, b = inputs.right.value;
+  if (!a && !b) {
+    toast('Paste text or open a file on both sides first.');
+    inputs.left.focus();
+    return;
   }
+  state.rows = buildRows(a, b);
+  state.expanded.clear();
+  $('head-left').textContent = fileNames.left ? `Original · ${fileNames.left}` : 'Original';
+  $('head-right').textContent = fileNames.right ? `Modified · ${fileNames.right}` : 'Modified';
+  const result = $('result');
+  result.classList.add('show');
+  result.classList.remove('is-stale');
+  render();
+  result.scrollIntoView({ block: 'start', behavior: 'auto' });
+}
+
+/* 입력 칸 */
+function updateCount(side) {
+  const n = splitLines(inputs[side].value).length;
+  $('count-' + side).textContent = `${n.toLocaleString()} line${n === 1 ? '' : 's'}`;
+}
+function setName(side, name) {
+  fileNames[side] = name;
+  $('name-' + side).textContent = name;
+  $('name-' + side).title = name;
+}
+
+for (const side of ['left', 'right']) {
+  inputs[side].addEventListener('input', () => {
+    updateCount(side);
+    if (state.rows.length) $('result').classList.add('is-stale');
+  });
+}
+
+async function readFileText(file) {
+  const buf = await file.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (e) {
+    try { return new TextDecoder('euc-kr').decode(buf); }   // 한글 윈도우 파일 대비
+    catch (e2) { return new TextDecoder().decode(buf); }
+  }
+}
+
+async function loadFile(side, file) {
+  if (!file) return;
+  try {
+    inputs[side].value = await readFileText(file);
+    setName(side, file.name);
+    updateCount(side);
+    if (state.rows.length) $('result').classList.add('is-stale');
+  } catch (e) {
+    toast(`Could not read ${file.name}.`);
+  }
+}
+
+document.querySelectorAll('.pane').forEach(pane => {
+  const side = pane.dataset.side;
+  let depth = 0;
+  pane.addEventListener('dragenter', e => { e.preventDefault(); depth++; pane.classList.add('drag-over'); });
+  pane.addEventListener('dragover', e => { e.preventDefault(); });
+  pane.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; pane.classList.remove('drag-over'); } });
+  pane.addEventListener('drop', e => {
+    e.preventDefault(); depth = 0; pane.classList.remove('drag-over');
+    const files = e.dataTransfer.files;
+    if (files.length >= 2 && side === 'left') {   // 두 파일을 한 번에 놓으면 양쪽에 나눠 넣는다
+      loadFile('left', files[0]); loadFile('right', files[1]);
+    } else if (files.length) {
+      loadFile(side, files[0]);
+    }
+  });
+});
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+
+let openSide = 'left';
+document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('click', () => {
+  openSide = btn.dataset.open;
+  $('file-input').value = '';
+  $('file-input').click();
+}));
+$('file-input').addEventListener('change', e => loadFile(openSide, e.target.files[0]));
+
+$('btn-compare').addEventListener('click', compare);
+$('btn-swap').addEventListener('click', () => {
+  [inputs.left.value, inputs.right.value] = [inputs.right.value, inputs.left.value];
+  const l = fileNames.left, r = fileNames.right;
+  setName('left', r); setName('right', l);
+  updateCount('left'); updateCount('right');
+  if (state.rows.length) compare();
+});
+$('btn-clear').addEventListener('click', () => {
+  inputs.left.value = ''; inputs.right.value = '';
+  setName('left', ''); setName('right', '');
+  updateCount('left'); updateCount('right');
+  state.rows = [];
+  $('result').classList.remove('show', 'is-stale');
+  inputs.left.focus();
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); compare(); }
+});
+
+/* 화면 모드 */
+function applyTheme(mode) {
+  if (mode === 'light' || mode === 'dark') document.documentElement.dataset.theme = mode;
+  else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('diff-theme', mode); } catch (e) {}
+  document.querySelectorAll('[data-theme-btn]').forEach(b =>
+    b.setAttribute('aria-pressed', String(b.dataset.themeBtn === mode)));
+}
+document.querySelectorAll('[data-theme-btn]').forEach(b =>
+  b.addEventListener('click', () => applyTheme(b.dataset.themeBtn)));
+applyTheme(document.documentElement.dataset.theme || 'system');
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ================================================================
+ * 3. Excel (.xlsx) — 외부 라이브러리 없이 직접 만든다
+ * ================================================================ */
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+// 압축 없는(stored) zip
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const chunks = [], central = [];
+  let offset = 0;
+
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const data = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+    const crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint16(8, 0, true); h.setUint16(10, dosTime, true); h.setUint16(12, dosDate, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+    h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(h.buffer), name, data);
+
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true);
+    c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, dosTime, true);
+    c.setUint16(14, dosDate, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true);
+    c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+    c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((s, a) => s + a.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(e.buffer)],
+    { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+function xmlEsc(s) {
+  return String(s)
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]/g, '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+const clip = s => s.length > 32000 ? s.slice(0, 32000) : s;   // 엑셀 셀 글자 수 한도
+
+// 셀 서식 번호 (styles.xml 의 cellXfs 순서)
+const XF = { header: 1, num: 2, text: 3, numDel: 4, textDel: 5, numAdd: 6, textAdd: 7, numEmpty: 8, textEmpty: 9 };
+const INK = { del: 'FF9E1C25', add: 'FF135F34' };
+
+const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="4">
+<font><sz val="11"/><color rgb="FF18202B"/><name val="Calibri"/><family val="2"/></font>
+<font><b/><sz val="11"/><color rgb="FF18202B"/><name val="Calibri"/><family val="2"/></font>
+<font><sz val="11"/><color rgb="${INK.del}"/><name val="Calibri"/><family val="2"/></font>
+<font><sz val="11"/><color rgb="${INK.add}"/><name val="Calibri"/><family val="2"/></font>
+</fonts>
+<fills count="6">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFEEF1F5"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFCEBEC"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFE6F5EC"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF4F5F7"/><bgColor indexed="64"/></patternFill></fill>
+</fills>
+<borders count="3">
+<border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left style="thin"><color rgb="FFDCE1E8"/></left><right style="thin"><color rgb="FFDCE1E8"/></right><top style="thin"><color rgb="FFDCE1E8"/></top><bottom style="thin"><color rgb="FFDCE1E8"/></bottom><diagonal/></border>
+<border><left style="thin"><color rgb="FFDCE1E8"/></left><right style="thin"><color rgb="FFDCE1E8"/></right><top style="thin"><color rgb="FFDCE1E8"/></top><bottom style="medium"><color rgb="FF8A94A3"/></bottom><diagonal/></border>
+</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="10">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="3" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="0" fillId="5" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top" wrapText="1"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+function xNum(ref, s, n) {
+  return n === undefined || n === '' ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}"><v>${n}</v></c>`;
+}
+function xText(ref, s, text) {
+  return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(clip(text))}</t></is></c>`;
+}
+function xRich(ref, s, segs, color) {
+  let used = 0;
+  const runs = [];
+  for (const g of segs) {
+    if (used >= 32000) break;
+    const t = g.t.slice(0, 32000 - used);
+    used += t.length;
+    runs.push(`<r><rPr>${g.ch ? '<b/>' : ''}<sz val="11"/><color rgb="${color}"/><rFont val="Calibri"/><family val="2"/></rPr><t xml:space="preserve">${xmlEsc(t)}</t></r>`);
+  }
+  return `<c r="${ref}" s="${s}" t="inlineStr"><is>${runs.join('')}</is></c>`;
+}
+
+function buildSheetXml(rows) {
+  const out = [];
+  out.push(`<row r="1" ht="24" customHeight="1">` +
+    xText('A1', XF.header, 'Line') + xText('B1', XF.header, fileNames.left || 'Original') +
+    xText('C1', XF.header, 'Line') + xText('D1', XF.header, fileNames.right || 'Modified') + `</row>`);
+
+  rows.forEach((row, i) => {
+    const r = i + 2;
+    let cells = '';
+    // 왼쪽
+    if (!row.left) {
+      cells += xNum('A' + r, XF.numEmpty) + `<c r="B${r}" s="${XF.textEmpty}"/>`;
+    } else if (row.type === 'same') {
+      cells += xNum('A' + r, XF.num, row.left.num) + xText('B' + r, XF.text, row.left.text);
+    } else {
+      cells += xNum('A' + r, XF.numDel, row.left.num) +
+        (row.left.seg ? xRich('B' + r, XF.textDel, row.left.seg, INK.del) : xText('B' + r, XF.textDel, row.left.text));
+    }
+    // 오른쪽
+    if (!row.right) {
+      cells += xNum('C' + r, XF.numEmpty) + `<c r="D${r}" s="${XF.textEmpty}"/>`;
+    } else if (row.type === 'same') {
+      cells += xNum('C' + r, XF.num, row.right.num) + xText('D' + r, XF.text, row.right.text);
+    } else {
+      cells += xNum('C' + r, XF.numAdd, row.right.num) +
+        (row.right.seg ? xRich('D' + r, XF.textAdd, row.right.seg, INK.add) : xText('D' + r, XF.textAdd, row.right.text));
+    }
+    out.push(`<row r="${r}">${cells}</row>`);
+  });
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/>
+<cols><col min="1" max="1" width="8" customWidth="1"/><col min="2" max="2" width="70" customWidth="1"/><col min="3" max="3" width="8" customWidth="1"/><col min="4" max="4" width="70" customWidth="1"/></cols>
+<sheetData>${out.join('')}</sheetData>
+</worksheet>`;
+}
+
+function downloadExcel() {
+  if (!state.rows.length) return;
+  const files = [
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>` },
+    { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="Diff Result" sheetId="1" r:id="rId1"/></sheets>
+</workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>` },
+    { name: 'xl/styles.xml', data: STYLES_XML },
+    { name: 'xl/worksheets/sheet1.xml', data: buildSheetXml(state.rows) },
+  ];
+  const blob = makeZip(files);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'diff_result.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('Downloaded diff_result.xlsx');
+}
+$('btn-excel').addEventListener('click', downloadExcel);
 </script>
 </body>
 </html>

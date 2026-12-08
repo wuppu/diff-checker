@@ -1,0 +1,35 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-08T05:51:42.148Z",
+        "reason": "Claude: flagged lines 342-343 are white bars inside the aria-hidden decorative logo SVG, not text"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-08T05:53:13.612Z",
+        "reason": "Claude: L380 .map-col border-left is the divider of the change-map gutter column, not an accent bar"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-08T05:53:13.702Z",
+        "reason": "Claude: L375 .board is the diff table; text cells have 12px padding and line numbers are right-aligned in a 52px gutter"
+      }
+    ]
+  }
+}
